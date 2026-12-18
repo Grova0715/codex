@@ -682,100 +682,100 @@ pub fn write_schema_fixtures(schema_root: &Path) -> anyhow::Result<()> {
 
     write_schema(
         &generated_dir.join(MODEL_REQUEST_INPUT_FIXTURE),
-        schema_json::<crate::ModelRequestHookInput>()?,
+        input_schema_json::<crate::ModelRequestHookInput>()?,
     )?;
 
     write_schema(
         &generated_dir.join(POST_TOOL_USE_INPUT_FIXTURE),
-        schema_json::<PostToolUseCommandInput>()?,
+        input_schema_json::<PostToolUseCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(POST_TOOL_USE_OUTPUT_FIXTURE),
-        schema_json::<PostToolUseCommandOutputWire>()?,
+        output_schema_json::<PostToolUseCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(PERMISSION_REQUEST_INPUT_FIXTURE),
-        schema_json::<PermissionRequestCommandInput>()?,
+        input_schema_json::<PermissionRequestCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(PERMISSION_REQUEST_OUTPUT_FIXTURE),
-        schema_json::<PermissionRequestCommandOutputWire>()?,
+        output_schema_json::<PermissionRequestCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(POST_COMPACT_INPUT_FIXTURE),
-        schema_json::<PostCompactCommandInput>()?,
+        input_schema_json::<PostCompactCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(POST_COMPACT_OUTPUT_FIXTURE),
-        schema_json::<PostCompactCommandOutputWire>()?,
+        output_schema_json::<PostCompactCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(PRE_COMPACT_INPUT_FIXTURE),
-        schema_json::<PreCompactCommandInput>()?,
+        input_schema_json::<PreCompactCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(PRE_COMPACT_OUTPUT_FIXTURE),
-        schema_json::<PreCompactCommandOutputWire>()?,
+        output_schema_json::<PreCompactCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(PRE_TOOL_USE_INPUT_FIXTURE),
-        schema_json::<PreToolUseCommandInput>()?,
+        input_schema_json::<PreToolUseCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(PRE_TOOL_USE_OUTPUT_FIXTURE),
-        schema_json::<PreToolUseCommandOutputWire>()?,
+        output_schema_json::<PreToolUseCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(SESSION_START_INPUT_FIXTURE),
-        schema_json::<SessionStartCommandInput>()?,
+        input_schema_json::<SessionStartCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(SESSION_START_OUTPUT_FIXTURE),
-        schema_json::<SessionStartCommandOutputWire>()?,
+        output_schema_json::<SessionStartCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(SESSION_END_INPUT_FIXTURE),
-        schema_json::<SessionEndCommandInput>()?,
+        input_schema_json::<SessionEndCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(USER_PROMPT_SUBMIT_INPUT_FIXTURE),
-        schema_json::<UserPromptSubmitCommandInput>()?,
+        input_schema_json::<UserPromptSubmitCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(USER_PROMPT_SUBMIT_OUTPUT_FIXTURE),
-        schema_json::<UserPromptSubmitCommandOutputWire>()?,
+        output_schema_json::<UserPromptSubmitCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(SUBAGENT_START_INPUT_FIXTURE),
-        schema_json::<SubagentStartCommandInput>()?,
+        input_schema_json::<SubagentStartCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(SUBAGENT_START_OUTPUT_FIXTURE),
-        schema_json::<SubagentStartCommandOutputWire>()?,
+        output_schema_json::<SubagentStartCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(SUBAGENT_STOP_INPUT_FIXTURE),
-        schema_json::<SubagentStopCommandInput>()?,
+        input_schema_json::<SubagentStopCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(SUBAGENT_STOP_OUTPUT_FIXTURE),
-        schema_json::<SubagentStopCommandOutputWire>()?,
+        output_schema_json::<SubagentStopCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(STOP_INPUT_FIXTURE),
-        schema_json::<StopCommandInput>()?,
+        input_schema_json::<StopCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(STOP_OUTPUT_FIXTURE),
-        schema_json::<StopCommandOutputWire>()?,
+        output_schema_json::<StopCommandOutputWire>()?,
     )?;
     write_schema(
         &generated_dir.join(INTERRUPT_INPUT_FIXTURE),
-        schema_json::<InterruptCommandInput>()?,
+        input_schema_json::<InterruptCommandInput>()?,
     )?;
     write_schema(
         &generated_dir.join(INTERRUPT_OUTPUT_FIXTURE),
-        schema_json::<InterruptCommandOutputWire>()?,
+        output_schema_json::<InterruptCommandOutputWire>()?,
     )?;
 
     Ok(())
@@ -794,23 +794,37 @@ fn ensure_empty_dir(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn schema_json<T>() -> anyhow::Result<Vec<u8>>
+fn input_schema_json<T>() -> anyhow::Result<Vec<u8>>
 where
     T: JsonSchema,
 {
-    let schema = schema_for_type::<T>();
+    schema_json_with_null_options::<T>(/*option_add_null_type*/ false)
+}
+
+fn output_schema_json<T>() -> anyhow::Result<Vec<u8>>
+where
+    T: JsonSchema,
+{
+    schema_json_with_null_options::<T>(/*option_add_null_type*/ true)
+}
+
+fn schema_json_with_null_options<T>(option_add_null_type: bool) -> anyhow::Result<Vec<u8>>
+where
+    T: JsonSchema,
+{
+    let schema = schema_for_type::<T>(option_add_null_type);
     let value = serde_json::to_value(schema)?;
     let value = canonicalize_json(&value);
     Ok(serde_json::to_vec_pretty(&value)?)
 }
 
-fn schema_for_type<T>() -> RootSchema
+fn schema_for_type<T>(option_add_null_type: bool) -> RootSchema
 where
     T: JsonSchema,
 {
     SchemaSettings::draft07()
         .with(|settings| {
-            settings.option_add_null_type = false;
+            settings.option_add_null_type = option_add_null_type;
         })
         .into_generator()
         .into_root_schema_for::<T>()
@@ -973,7 +987,8 @@ mod tests {
     use super::USER_PROMPT_SUBMIT_OUTPUT_FIXTURE;
     use super::UserPromptSubmitCommandInput;
     use super::UserPromptSubmitCommandOutputWire;
-    use super::schema_json;
+    use super::input_schema_json;
+    use super::output_schema_json;
     use super::write_schema_fixtures;
     use crate::events::common::SubagentHookContext;
     use pretty_assertions::assert_eq;
@@ -1065,9 +1080,10 @@ mod tests {
     }
 
     fn assert_output_hook_event_name_const<T: JsonSchema>(definition: &str, expected: &str) {
-        let schema: Value =
-            serde_json::from_slice(&schema_json::<T>().expect("serialize hook output schema"))
-                .expect("parse hook output schema");
+        let schema: Value = serde_json::from_slice(
+            &output_schema_json::<T>().expect("serialize hook output schema"),
+        )
+        .expect("parse hook output schema");
 
         assert_eq!(
             schema["definitions"][definition]["properties"]["hookEventName"],
@@ -1151,48 +1167,52 @@ mod tests {
         // Codex intentionally diverges from Claude's public hook docs here so
         // internal hook consumers can key off the active turn.
         let pre_tool_use: Value = serde_json::from_slice(
-            &schema_json::<PreToolUseCommandInput>().expect("serialize pre tool use input schema"),
+            &input_schema_json::<PreToolUseCommandInput>()
+                .expect("serialize pre tool use input schema"),
         )
         .expect("parse pre tool use input schema");
         let post_tool_use: Value = serde_json::from_slice(
-            &schema_json::<PostToolUseCommandInput>()
+            &input_schema_json::<PostToolUseCommandInput>()
                 .expect("serialize post tool use input schema"),
         )
         .expect("parse post tool use input schema");
         let pre_compact: Value = serde_json::from_slice(
-            &schema_json::<PreCompactCommandInput>().expect("serialize pre compact input schema"),
+            &input_schema_json::<PreCompactCommandInput>()
+                .expect("serialize pre compact input schema"),
         )
         .expect("parse pre compact input schema");
         let post_compact: Value = serde_json::from_slice(
-            &schema_json::<PostCompactCommandInput>().expect("serialize post compact input schema"),
+            &input_schema_json::<PostCompactCommandInput>()
+                .expect("serialize post compact input schema"),
         )
         .expect("parse post compact input schema");
         let permission_request: Value = serde_json::from_slice(
-            &schema_json::<PermissionRequestCommandInput>()
+            &input_schema_json::<PermissionRequestCommandInput>()
                 .expect("serialize permission request input schema"),
         )
         .expect("parse permission request input schema");
         let user_prompt_submit: Value = serde_json::from_slice(
-            &schema_json::<UserPromptSubmitCommandInput>()
+            &input_schema_json::<UserPromptSubmitCommandInput>()
                 .expect("serialize user prompt submit input schema"),
         )
         .expect("parse user prompt submit input schema");
         let subagent_start: Value = serde_json::from_slice(
-            &schema_json::<SubagentStartCommandInput>()
+            &input_schema_json::<SubagentStartCommandInput>()
                 .expect("serialize subagent start input schema"),
         )
         .expect("parse subagent start input schema");
         let subagent_stop: Value = serde_json::from_slice(
-            &schema_json::<SubagentStopCommandInput>()
+            &input_schema_json::<SubagentStopCommandInput>()
                 .expect("serialize subagent stop input schema"),
         )
         .expect("parse subagent stop input schema");
         let stop: Value = serde_json::from_slice(
-            &schema_json::<StopCommandInput>().expect("serialize stop input schema"),
+            &input_schema_json::<StopCommandInput>().expect("serialize stop input schema"),
         )
         .expect("parse stop input schema");
         let interrupt: Value = serde_json::from_slice(
-            &schema_json::<InterruptCommandInput>().expect("serialize interrupt input schema"),
+            &input_schema_json::<InterruptCommandInput>()
+                .expect("serialize interrupt input schema"),
         )
         .expect("parse interrupt input schema");
 
@@ -1221,15 +1241,19 @@ mod tests {
     #[test]
     fn subagent_context_fields_are_optional_for_hooks_that_run_inside_subagents() {
         let schemas = [
-            schema_json::<crate::ModelRequestHookInput>()
+            input_schema_json::<crate::ModelRequestHookInput>()
                 .expect("serialize model request input schema"),
-            schema_json::<PreToolUseCommandInput>().expect("serialize pre tool use input schema"),
-            schema_json::<PermissionRequestCommandInput>()
+            input_schema_json::<PreToolUseCommandInput>()
+                .expect("serialize pre tool use input schema"),
+            input_schema_json::<PermissionRequestCommandInput>()
                 .expect("serialize permission request input schema"),
-            schema_json::<PostToolUseCommandInput>().expect("serialize post tool use input schema"),
-            schema_json::<PreCompactCommandInput>().expect("serialize pre compact input schema"),
-            schema_json::<PostCompactCommandInput>().expect("serialize post compact input schema"),
-            schema_json::<UserPromptSubmitCommandInput>()
+            input_schema_json::<PostToolUseCommandInput>()
+                .expect("serialize post tool use input schema"),
+            input_schema_json::<PreCompactCommandInput>()
+                .expect("serialize pre compact input schema"),
+            input_schema_json::<PostCompactCommandInput>()
+                .expect("serialize post compact input schema"),
+            input_schema_json::<UserPromptSubmitCommandInput>()
                 .expect("serialize user prompt submit input schema"),
         ];
 
@@ -1312,5 +1336,104 @@ mod tests {
         let root_input = serde_json::to_value(root_input).expect("serialize root hook input");
         assert_eq!(root_input.get("agent_id"), None);
         assert_eq!(root_input.get("agent_type"), None);
+    }
+
+    fn schema_allows_null(property_schema: &Value) -> bool {
+        let Some(object) = property_schema.as_object() else {
+            return false;
+        };
+        if let Some(ty) = object.get("type") {
+            return match ty {
+                Value::String(kind) => kind == "null",
+                Value::Array(kinds) => kinds.iter().any(|kind| kind == "null"),
+                _ => false,
+            };
+        }
+        if let Some(any_of) = object.get("anyOf").and_then(Value::as_array) {
+            return any_of
+                .iter()
+                .any(|branch| branch.get("type") == Some(&Value::String("null".to_string())));
+        }
+        // Unconstrained schemas (such as `Option<serde_json::Value>` with only `default: null`)
+        // already allow `null`.
+        !object.contains_key("allOf")
+            && !object.contains_key("oneOf")
+            && !object.contains_key("$ref")
+            && !object.contains_key("enum")
+            && !object.contains_key("const")
+    }
+
+    #[test]
+    fn output_schemas_allow_null_for_every_nullable_default_field() {
+        let output_fixtures = [
+            POST_TOOL_USE_OUTPUT_FIXTURE,
+            PERMISSION_REQUEST_OUTPUT_FIXTURE,
+            POST_COMPACT_OUTPUT_FIXTURE,
+            PRE_COMPACT_OUTPUT_FIXTURE,
+            PRE_TOOL_USE_OUTPUT_FIXTURE,
+            SESSION_START_OUTPUT_FIXTURE,
+            USER_PROMPT_SUBMIT_OUTPUT_FIXTURE,
+            SUBAGENT_START_OUTPUT_FIXTURE,
+            SUBAGENT_STOP_OUTPUT_FIXTURE,
+            STOP_OUTPUT_FIXTURE,
+            INTERRUPT_OUTPUT_FIXTURE,
+        ];
+
+        for fixture in output_fixtures {
+            let schema: Value =
+                serde_json::from_str(expected_fixture(fixture)).expect("parse output schema");
+            let mut objects = vec![&schema];
+            if let Some(definitions) = schema.get("definitions").and_then(Value::as_object) {
+                objects.extend(definitions.values());
+            }
+
+            for object in objects {
+                let Some(properties) = object.get("properties").and_then(Value::as_object) else {
+                    continue;
+                };
+                for (field, property_schema) in properties {
+                    if property_schema.get("default") == Some(&Value::Null) {
+                        assert!(
+                            schema_allows_null(property_schema),
+                            "{fixture} field `{field}` has default: null but rejects null: {property_schema}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Verify serde accepts explicit nulls for optional output fields as well.
+        let parsed: SessionStartCommandOutputWire = serde_json::from_value(json!({
+            "continue": true,
+            "stopReason": null,
+            "suppressOutput": false,
+            "systemMessage": null,
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": null,
+            }
+        }))
+        .expect("deserialize session start output with explicit nulls");
+        assert_eq!(parsed.universal.stop_reason, None);
+        assert_eq!(parsed.universal.system_message, None);
+        assert_eq!(
+            parsed
+                .hook_specific_output
+                .expect("hook specific output")
+                .additional_context,
+            None
+        );
+
+        let parsed: PreToolUseCommandOutputWire = serde_json::from_value(json!({
+            "decision": null,
+            "reason": null,
+            "stopReason": null,
+            "systemMessage": null,
+            "hookSpecificOutput": null,
+        }))
+        .expect("deserialize pre tool use output with explicit nulls");
+        assert_eq!(parsed.decision, None);
+        assert_eq!(parsed.reason, None);
+        assert!(parsed.hook_specific_output.is_none());
     }
 }

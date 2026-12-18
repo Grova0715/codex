@@ -4,7 +4,10 @@
   "properties": {
     "systemMessage": {
       "default": null,
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "title": "interrupt.command.output",
