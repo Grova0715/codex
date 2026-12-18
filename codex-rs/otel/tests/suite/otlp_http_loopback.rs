@@ -581,6 +581,19 @@ fn otlp_http_exporter_sends_logs_to_collector()
         ])
     );
     assert_ne!(resource.get("host.name"), Some(&"spoofed"));
+
+    let log_record = &payload["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0];
+    let parse_nanos = |field: &str| {
+        log_record[field]
+            .as_str()
+            .and_then(|value| value.parse::<u64>().ok())
+            .or_else(|| log_record[field].as_u64())
+            .unwrap_or_else(|| panic!("{field} should be a u64 in OTLP JSON: {log_record}"))
+    };
+    let observed_time = parse_nanos("observedTimeUnixNano");
+    let event_time = parse_nanos("timeUnixNano");
+    assert!(event_time > 0, "timeUnixNano must be non-zero");
+    assert_eq!(event_time, observed_time);
     Ok(())
 }
 

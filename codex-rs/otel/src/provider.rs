@@ -18,8 +18,10 @@ use exporters::HttpMetrics;
 use exporters::HttpTraces;
 use gethostname::gethostname;
 use opentelemetry::Context;
+use opentelemetry::InstrumentationScope;
 use opentelemetry::KeyValue;
 use opentelemetry::global;
+use opentelemetry::logs::LogRecord as _;
 use opentelemetry::trace::Span as _;
 use opentelemetry::trace::SpanBuilder;
 use opentelemetry::trace::TracerProvider as _;
@@ -37,6 +39,9 @@ use opentelemetry_otlp::tonic_types::metadata::MetadataMap;
 use opentelemetry_otlp::tonic_types::transport::ClientTlsConfig;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::logs::LogProcessor;
+use opentelemetry_sdk::logs::LoggerProviderBuilder;
+use opentelemetry_sdk::logs::SdkLogRecord;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::runtime;
@@ -59,6 +64,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
+use std::time::SystemTime;
 use tracing::debug;
 use tracing_subscriber::Layer;
 use tracing_subscriber::registry::LookupSpan;
@@ -544,6 +550,39 @@ impl SpanProcessor for SpanAttributesProcessor {
     }
 }
 
+fn logger_provider_builder(resource: &Resource) -> LoggerProviderBuilder {
+    SdkLoggerProvider::builder()
+        .with_resource(resource.clone())
+        .with_log_processor(EventTimestampBackfillProcessor)
+}
+
+/// Backfills missing event timestamps on exported log records.
+///
+/// `opentelemetry-appender-tracing` emits `tracing` events without setting
+/// `LogRecord::timestamp`, which causes `opentelemetry-proto` to serialize
+/// `time_unix_nano = 0`. `SdkLogger::emit` populates `observed_timestamp`
+/// before invoking log processors, so copying it onto `timestamp` when unset
+/// ensures downstream OTLP collectors receive a non-zero event time while
+/// preserving any explicit timestamp set by callers.
+#[derive(Debug)]
+struct EventTimestampBackfillProcessor;
+
+impl LogProcessor for EventTimestampBackfillProcessor {
+    fn emit(&self, data: &mut SdkLogRecord, _instrumentation: &InstrumentationScope) {
+        if data.timestamp().is_none() {
+            data.set_timestamp(data.observed_timestamp().unwrap_or_else(SystemTime::now));
+        }
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        Ok(())
+    }
+
+    fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
+        Ok(())
+    }
+}
+
 fn build_logger(
     resource: &Resource,
     exporter: &OtelExporter,
@@ -552,10 +591,18 @@ fn build_logger(
 ) -> Result<SdkLoggerProvider, Box<dyn Error>> {
     let headers_helper =
         headers_helper.filter(|_| matches!(exporter, OtelExporter::OtlpHttp { .. }));
-    let mut builder = SdkLoggerProvider::builder().with_resource(resource.clone());
+    if matches!(
+        crate::config::resolve_exporter(exporter),
+        OtelExporter::None
+    ) {
+        return Ok(SdkLoggerProvider::builder()
+            .with_resource(resource.clone())
+            .build());
+    }
+    let mut builder = logger_provider_builder(resource);
 
     match crate::config::resolve_exporter(exporter) {
-        OtelExporter::None => return Ok(builder.build()),
+        OtelExporter::None => unreachable!("handled above"),
         OtelExporter::Statsig => unreachable!("statsig exporter should be resolved"),
         OtelExporter::OtlpGrpc {
             endpoint,
@@ -997,6 +1044,72 @@ mod tests {
         settings = test_otel_settings();
         settings.metrics_exporter = grpc;
         assert!(OtelProvider::try_new_http_metrics(&settings).is_err());
+    }
+
+    #[test]
+    fn tracing_logs_backfill_event_timestamp_from_observed_timestamp() -> Result<(), Box<dyn Error>>
+    {
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+        use std::time::UNIX_EPOCH;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let exporter = InMemoryLogExporter::default();
+        let provider = logger_provider_builder(&Resource::builder().build())
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber =
+            tracing_subscriber::registry().with(OpenTelemetryTracingBridge::new(&provider));
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::callsite::rebuild_interest_cache();
+            tracing::info!(target: "codex_otel.log_only", "hello otel");
+        });
+        provider.force_flush()?;
+
+        let logs = exporter.get_emitted_logs()?;
+        assert_eq!(logs.len(), 1);
+        let record = &logs[0].record;
+        let observed = record
+            .observed_timestamp()
+            .expect("sdk should stamp observed_timestamp");
+        let timestamp = record
+            .timestamp()
+            .expect("backfill processor should populate event timestamp");
+        assert_eq!(timestamp, observed);
+        assert!(
+            timestamp
+                .duration_since(UNIX_EPOCH)
+                .expect("timestamp should be after UNIX_EPOCH")
+                .as_nanos()
+                > 0
+        );
+        provider.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_log_event_timestamp_is_preserved() -> Result<(), Box<dyn Error>> {
+        use opentelemetry::logs::Logger;
+        use opentelemetry::logs::LoggerProvider;
+        use opentelemetry_sdk::logs::InMemoryLogExporter;
+        use std::time::UNIX_EPOCH;
+
+        let exporter = InMemoryLogExporter::default();
+        let provider = logger_provider_builder(&Resource::builder().build())
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let logger = provider.logger("codex-otel-test");
+        let explicit_timestamp = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let mut record = logger.create_log_record();
+        record.set_timestamp(explicit_timestamp);
+        logger.emit(record);
+        provider.force_flush()?;
+
+        let logs = exporter.get_emitted_logs()?;
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].record.timestamp(), Some(explicit_timestamp));
+        provider.shutdown()?;
+        Ok(())
     }
 
     fn test_otel_settings() -> OtelSettings {
