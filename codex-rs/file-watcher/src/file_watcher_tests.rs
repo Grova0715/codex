@@ -721,3 +721,63 @@ fn noop_registration_reports_failure() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(watcher.watch_counts_for_test(directory.path()), None);
     Ok(())
 }
+
+#[test]
+fn watcher_config_disables_following_symlinks() {
+    assert!(!watcher_config().follow_symlinks());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn recursive_watch_ignores_changes_inside_symlinked_child_directory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = tempfile::tempdir()?;
+    let root = temp_dir.path().canonicalize()?;
+    let skills = root.join("skills");
+    let real_skill = skills.join("real");
+    let outside = root.join("outside").join("deep");
+    std::fs::create_dir_all(&real_skill)?;
+    std::fs::create_dir_all(&outside)?;
+    let symlink_dir = skills.join("linked");
+    std::os::unix::fs::symlink(root.join("outside"), &symlink_dir)?;
+
+    let watcher = Arc::new(FileWatcher::new()?);
+    let (subscriber, mut rx) = watcher.add_subscriber();
+    let registration = subscriber.register_path(skills.clone(), /*recursive*/ true);
+    assert!(registration.registration_succeeded());
+
+    // Write inside the external symlink target first, then modify a real watched
+    // file so any unexpected event from the symlink target would arrive before
+    // or alongside the expected real skill change.
+    std::fs::write(outside.join("ignored.txt"), "external change")?;
+    let real_file = real_skill.join("SKILL.md");
+    std::fs::write(&real_file, "# real skill\n")?;
+
+    let mut observed = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            panic!("timed out waiting for real skill event; observed: {observed:?}");
+        }
+        let Some(event) = timeout(remaining, rx.recv())
+            .await
+            .expect("watcher recv timeout")
+        else {
+            panic!("watcher closed before delivering real skill event");
+        };
+        observed.extend(event.paths);
+        if observed.iter().any(|path| path == &real_file) {
+            break;
+        }
+    }
+
+    assert!(
+        !observed
+            .iter()
+            .any(|path| path.starts_with(&symlink_dir) || path.starts_with(root.join("outside"))),
+        "symlink target changes should not emit events: {observed:?}"
+    );
+    drop(registration);
+    Ok(())
+}

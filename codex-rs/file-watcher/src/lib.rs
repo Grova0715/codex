@@ -383,15 +383,25 @@ pub struct FileWatcher {
     state: Arc<RwLock<WatchState>>,
 }
 
+fn watcher_config() -> notify::Config {
+    // Do not traverse child directory symlinks during recursive watches so a
+    // symlink inside a watched root (e.g. a skill directory pointing to a large
+    // external tree) cannot trigger unbounded recursive watching.
+    notify::Config::default().with_follow_symlinks(false)
+}
+
 impl FileWatcher {
     /// Creates a live filesystem watcher and starts its background event loop
     /// on the current Tokio runtime.
     pub fn new() -> notify::Result<Self> {
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
         let raw_tx_clone = raw_tx;
-        let watcher = notify::recommended_watcher(move |res| {
-            let _ = raw_tx_clone.send(res);
-        })?;
+        let watcher = RecommendedWatcher::new(
+            move |res| {
+                let _ = raw_tx_clone.send(res);
+            },
+            watcher_config(),
+        )?;
         let inner = FileWatcherInner {
             watcher,
             watched_paths: HashMap::new(),
